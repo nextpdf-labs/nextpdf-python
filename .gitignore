@@ -35,3 +35,9 @@ env/
 # OS
 .DS_Store
 Thumbs.db
+
+# ── Dev-hygiene (2026-06-24): recurring local artifacts (never track) ──
+*.tmp.[0-9]*
+*.orig
+# audit transient scratch (closed-campaign queues; tracked reports unaffected)
+/docs/audits/INTERNAL/**/*-queue*.json
