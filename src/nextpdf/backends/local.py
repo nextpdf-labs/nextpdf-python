@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 import pypdf
@@ -131,6 +132,26 @@ def _is_struct_elem(obj: object) -> bool:
     return isinstance(obj, DictionaryObject) and obj.get("/S") is not None
 
 
+@dataclass(frozen=True)
+class _McidRef:
+    """A marked-content reference resolved from a structure element's /K.
+
+    ``page_index`` is the page whose content stream contains the sequence (the
+    MCR dict's own /Pg if present, otherwise the structure element's page).
+    ``in_page_stream`` is False when the MCR dict carries /Stm or /StmOwn,
+    meaning the sequence lives in a content stream *other than* the page stream
+    (a form XObject or appearance stream, ISO 32000-2 §14.7.5.3 / Table 357,
+    RAG reference_id
+    01b205355e118a6eba7144d5d363e238a64f81b0964d4d55956e0b5c6f00d40d); since this
+    engine only replays the page content stream, such references fail soft to
+    ``bbox=None`` rather than matching a same-numbered page-stream MCID.
+    """
+
+    mcid: int
+    page_index: int
+    in_page_stream: bool
+
+
 # ---------------------------------------------------------------------------
 # StructTree walker
 # ---------------------------------------------------------------------------
@@ -167,28 +188,63 @@ class _StructTreeWalker:
         self._page_geometry_cache[page_index] = geometry
         return geometry
 
-    @staticmethod
-    def _collect_mcids(k_val: object) -> list[int]:
-        """Collect every marked-content identifier referenced by a /K value.
+    def _collect_mcids(
+        self,
+        k_val: object,
+        default_page_index: int,
+    ) -> list[_McidRef]:
+        """Collect every marked-content reference from a /K value.
 
         Per ISO 32000-2 §14.7.4.2 a structure element's /K may be a plain integer
         MCID, an array mixing MCIDs / marked-content references (MCR dicts) /
         child structure elements, or a single MCR dict.  Only the marked-content
-        identifiers are returned here (child structure elements are walked
+        references are returned here (child structure elements are walked
         separately).
+
+        Each reference carries the page whose content stream contains the
+        sequence (the MCR dict's own /Pg if present, otherwise *default_page_index*
+        from the structure element) and whether it is in the page content stream
+        (False when the MCR carries /Stm or /StmOwn -> a form XObject /
+        appearance stream this engine does not replay, §14.7.5.3 Table 357).
         """
-        mcids: list[int] = []
+        refs: list[_McidRef] = []
 
         def _from_item(item: object) -> None:
             resolved = _resolve(item)
             if isinstance(resolved, (int, NumberObject)) and not isinstance(resolved, bool):
-                mcids.append(int(resolved))
+                # A bare integer MCID always refers to the page content stream of
+                # the structure element's page (§14.7.5.3, RAG reference_id
+                # 724ab1a0893ba316480b9404184b044acf4d93dd9ba846c9a44220ee4d32376f).
+                refs.append(
+                    _McidRef(
+                        mcid=int(resolved),
+                        page_index=default_page_index,
+                        in_page_stream=True,
+                    )
+                )
             elif isinstance(resolved, DictionaryObject) and resolved.get("/S") is None:
                 # An MCR (marked-content reference) dict carries the MCID; a
                 # structure element (has /S) is a child, not a content item.
                 raw = _resolve(resolved.get("/MCID"))
-                if isinstance(raw, (int, NumberObject)) and not isinstance(raw, bool):
-                    mcids.append(int(raw))
+                if not (isinstance(raw, (int, NumberObject)) and not isinstance(raw, bool)):
+                    return
+                # /Stm or /StmOwn => the sequence is in a content stream other
+                # than the page stream (form XObject / appearance stream).
+                out_of_stream = (
+                    resolved.get("/Stm") is not None or resolved.get("/StmOwn") is not None
+                )
+                # An MCR may name its own page via /Pg (cross-page reference).
+                page_index = default_page_index
+                pg_raw = resolved.get("/Pg")
+                if pg_raw is not None:
+                    page_index = self._page_index_for_pg(pg_raw, default_page_index)
+                refs.append(
+                    _McidRef(
+                        mcid=int(raw),
+                        page_index=page_index,
+                        in_page_stream=not out_of_stream,
+                    )
+                )
 
         if isinstance(k_val, ArrayObject):
             for item in k_val:
@@ -196,7 +252,29 @@ class _StructTreeWalker:
         else:
             _from_item(k_val)
 
-        return mcids
+        return refs
+
+    @staticmethod
+    def _content_page_index(
+        mcid_refs: list[_McidRef],
+        elem_page_index: int,
+    ) -> int:
+        """Page where the element's marked content lives (cross-page MCR aware).
+
+        A bare-integer MCID and an MCR without its own ``/Pg`` both resolve to the
+        structure element's page, so the common case returns *elem_page_index*
+        unchanged.  When the element's content is reached ONLY via in-page-stream
+        MCRs that all name the SAME content page (their own ``/Pg``,
+        §14.7.5.3), that content page is authoritative -- so a cross-page citation
+        reports the page the text/box actually live on, consistently with how the
+        bbox/text were resolved.  Any ambiguity (no in-page-stream refs, or refs
+        spanning multiple pages) falls back to the element's own page rather than
+        guessing a single page for content that spans several.
+        """
+        content_pages = {ref.page_index for ref in mcid_refs if ref.in_page_stream}
+        if len(content_pages) == 1:
+            return next(iter(content_pages))
+        return elem_page_index
 
     def next_seq(self) -> int:
         """Return the next sequence number and increment the counter."""
@@ -204,29 +282,29 @@ class _StructTreeWalker:
         self._seq += 1
         return seq
 
-    def _resolve_page_index(self, elem: DictionaryObject) -> int:
-        """Determine the page index of a struct element."""
-        pg_raw = elem.get("/Pg")
+    def _page_index_for_pg(self, pg_raw: object, default: int) -> int:
+        """Map a /Pg page reference to a page index, or *default* if unresolved."""
         if pg_raw is None:
-            return 0
-
+            return default
         pg_resolved = _resolve(pg_raw)
         if not isinstance(pg_resolved, DictionaryObject):
-            return 0
+            return default
 
-        # Fast path via indirect-object id
         idnum: int | None = getattr(pg_raw, "idnum", None)
         if idnum is not None:
             cached = self._page_index_map.get(idnum)
             if cached is not None:
                 return cached
+            # Slow fallback: linear scan.
+            for i, page in enumerate(self._reader.pages):
+                ref = getattr(page, "indirect_reference", None)
+                if ref is not None and ref.idnum == idnum:
+                    return i
+        return default
 
-        # Slow fallback: linear scan
-        for i, page in enumerate(self._reader.pages):
-            ref = getattr(page, "indirect_reference", None)
-            if ref is not None and idnum is not None and ref.idnum == idnum:
-                return i
-        return 0
+    def _resolve_page_index(self, elem: DictionaryObject) -> int:
+        """Determine the page index of a struct element (its /Pg, else 0)."""
+        return self._page_index_for_pg(elem.get("/Pg"), 0)
 
     def _extract_element_text(
         self,
@@ -299,34 +377,52 @@ class _StructTreeWalker:
 
         struct_type = str(struct_type_raw)
         node_type = _STRUCT_TAG_MAP.get(struct_type, NodeType.ARTIFACT)
-        page_index = self._resolve_page_index(elem)
+        # The structure element's OWN page (/Pg), used as the seed for resolving
+        # bare-integer MCIDs and as the node id key.  The *reported* page_index
+        # may be moved to the content page below (cross-page MCR /Pg).
+        elem_page_index = self._resolve_page_index(elem)
         node_id = _make_node_id(
             self._hash6,
-            page_index,
+            elem_page_index,
             self.next_seq(),
         )
 
         # MCID(s).  /K may carry a single integer MCID, an array of MCIDs and/or
-        # marked-content references, or child structure elements.  ``mcid`` keeps
-        # the element's primary (first) MCID for backwards-compatible reporting,
-        # while ``mcids`` drives bbox derivation across multi-MCID elements.
+        # marked-content references (each possibly cross-page or out-of-stream),
+        # or child structure elements.  ``mcid`` keeps the element's primary
+        # (first) MCID for backwards-compatible reporting, while ``mcid_refs``
+        # drives bbox/text derivation across multi-MCID elements.
         k_val = _resolve(elem.get("/K"))
-        mcids = self._collect_mcids(k_val)
-        mcid = mcids[0] if mcids else None
+        mcid_refs = self._collect_mcids(k_val, elem_page_index)
+        mcid = mcid_refs[0].mcid if mcid_refs else None
+
+        # The node's reported page is where its marked content actually LIVES.
+        # When the element's content is reached via one or more in-page-stream
+        # MCRs that all name the same content page (their own /Pg, §14.7.5.3),
+        # that content page is authoritative -- otherwise a cross-page citation
+        # would report the struct element's /Pg, not the page the text/box are on.
+        # Falls back to the element's own page when there is no single agreed
+        # in-page-stream content page (no refs, out-of-stream only, or a mix).
+        page_index = self._content_page_index(mcid_refs, elem_page_index)
 
         children = self._collect_children(k_val)
 
         # Only extract text for leaf nodes.  Prefer the precise per-element text
-        # recovered from the element's own marked-content sequence(s); fall back
-        # to best-effort page-level extraction when no MCID text is available
-        # (e.g. text drawn outside a known marked-content sequence).
+        # recovered from the element's own marked-content sequence(s).  The
+        # best-effort page-level fallback is used ONLY when the element has no
+        # marked-content reference at all (text drawn outside any known MCID);
+        # when the element DOES reference marked content but it is not derivable
+        # here (e.g. an out-of-page-stream form/appearance MCR), the text fails
+        # soft to ``None`` rather than grabbing unrelated whole-page text.
         text_content: str | None = None
         if not children:
-            mcid_text = self._resolve_mcid_text(page_index, mcids)
+            mcid_text = self._resolve_mcid_text(mcid_refs)
             if mcid_text:
                 text_content = mcid_text
-            else:
-                raw_text = self._extract_element_text(elem, page_index)
+            elif not mcid_refs:
+                # No marked-content references at all -> the page-text fallback
+                # runs against the element's own page (page_index == elem here).
+                raw_text = self._extract_element_text(elem, elem_page_index)
                 if raw_text:
                     text_content = raw_text
 
@@ -335,7 +431,7 @@ class _StructTreeWalker:
         # when it is directly associated with one or more marked-content
         # sequences (MCIDs); structure elements that merely contain child
         # elements keep ``bbox=None`` (their geometry lives on the children).
-        bbox = self._resolve_bbox(page_index, mcids)
+        bbox = self._resolve_bbox(mcid_refs)
 
         return AstNode(
             id=node_id,
@@ -350,14 +446,26 @@ class _StructTreeWalker:
 
     def _resolve_bbox(
         self,
-        page_index: int,
-        mcids: list[int],
+        mcid_refs: list[_McidRef],
     ) -> BoundingBox | None:
-        """Union the normalized boxes of *mcids* on *page_index*, or None."""
-        if not mcids:
+        """Union the normalized boxes of *mcid_refs*, keyed by (page, MCID).
+
+        Each reference is resolved against ITS OWN page's geometry (so a
+        cross-page MCR /Pg resolves correctly), and only page-content-stream
+        references are matched -- an out-of-stream reference (form XObject /
+        appearance stream) fails soft to no box rather than matching a
+        same-numbered page-stream MCID.
+        """
+        if not mcid_refs:
             return None
-        page_boxes = self._page_geometry(page_index).bboxes
-        found = [page_boxes[m] for m in mcids if m in page_boxes]
+        found: list[BoundingBox] = []
+        for ref in mcid_refs:
+            if not ref.in_page_stream:
+                # Out-of-page-stream (form/appearance) MCID: not derivable here.
+                continue
+            box = self._page_geometry(ref.page_index).bboxes.get(ref.mcid)
+            if box is not None:
+                found.append(box)
         if not found:
             return None
         if len(found) == 1:
@@ -366,17 +474,26 @@ class _StructTreeWalker:
 
     def _resolve_mcid_text(
         self,
-        page_index: int,
-        mcids: list[int],
+        mcid_refs: list[_McidRef],
     ) -> str | None:
-        """Concatenate the marked-content text of *mcids*, or None if absent."""
-        if not mcids:
+        """Concatenate the marked-content text of *mcid_refs*, or None if absent.
+
+        Text is recovered for page-content-stream references (resolved per their
+        own /Pg).  Out-of-stream references contribute no text here because the
+        form/appearance stream is not replayed.
+        """
+        if not mcid_refs:
             return None
-        page_texts = self._page_geometry(page_index).texts
-        parts = [page_texts[m] for m in mcids if m in page_texts]
+        parts: list[str] = []
+        for ref in mcid_refs:
+            if not ref.in_page_stream:
+                continue
+            text = self._page_geometry(ref.page_index).texts.get(ref.mcid)
+            if text:
+                parts.append(text)
         if not parts:
             return None
-        joined = " ".join(p for p in parts if p)
+        joined = " ".join(parts)
         return joined or None
 
 
