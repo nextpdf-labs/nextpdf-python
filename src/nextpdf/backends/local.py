@@ -12,8 +12,14 @@ from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
     IndirectObject,
+    NumberObject,
 )
 
+from nextpdf.backends._content_geometry import (
+    PageGeometry,
+    compute_page_geometry,
+    union_boxes,
+)
 from nextpdf.models.ast import (
     AstDiffEntry,
     AstDiffSummary,
@@ -143,6 +149,54 @@ class _StructTreeWalker:
             ref = getattr(page, "indirect_reference", None)
             if ref is not None:
                 self._page_index_map[ref.idnum] = idx
+        # Lazily-computed {page_index: PageGeometry} cache.  Each page's content
+        # stream is replayed at most once.
+        self._page_geometry_cache: dict[int, PageGeometry] = {}
+
+    def _page_geometry(self, page_index: int) -> PageGeometry:
+        """Return (and cache) the per-MCID geometry for *page_index*."""
+        cached = self._page_geometry_cache.get(page_index)
+        if cached is not None:
+            return cached
+        geometry = PageGeometry(bboxes={}, texts={})
+        if 0 <= page_index < len(self._reader.pages):
+            try:
+                geometry = compute_page_geometry(self._reader.pages[page_index])
+            except Exception:
+                geometry = PageGeometry(bboxes={}, texts={})
+        self._page_geometry_cache[page_index] = geometry
+        return geometry
+
+    @staticmethod
+    def _collect_mcids(k_val: object) -> list[int]:
+        """Collect every marked-content identifier referenced by a /K value.
+
+        Per ISO 32000-2 §14.7.4.2 a structure element's /K may be a plain integer
+        MCID, an array mixing MCIDs / marked-content references (MCR dicts) /
+        child structure elements, or a single MCR dict.  Only the marked-content
+        identifiers are returned here (child structure elements are walked
+        separately).
+        """
+        mcids: list[int] = []
+
+        def _from_item(item: object) -> None:
+            resolved = _resolve(item)
+            if isinstance(resolved, (int, NumberObject)) and not isinstance(resolved, bool):
+                mcids.append(int(resolved))
+            elif isinstance(resolved, DictionaryObject) and resolved.get("/S") is None:
+                # An MCR (marked-content reference) dict carries the MCID; a
+                # structure element (has /S) is a child, not a content item.
+                raw = _resolve(resolved.get("/MCID"))
+                if isinstance(raw, (int, NumberObject)) and not isinstance(raw, bool):
+                    mcids.append(int(raw))
+
+        if isinstance(k_val, ArrayObject):
+            for item in k_val:
+                _from_item(item)
+        else:
+            _from_item(k_val)
+
+        return mcids
 
     def next_seq(self) -> int:
         """Return the next sequence number and increment the counter."""
@@ -252,29 +306,78 @@ class _StructTreeWalker:
             self.next_seq(),
         )
 
-        # MCID
+        # MCID(s).  /K may carry a single integer MCID, an array of MCIDs and/or
+        # marked-content references, or child structure elements.  ``mcid`` keeps
+        # the element's primary (first) MCID for backwards-compatible reporting,
+        # while ``mcids`` drives bbox derivation across multi-MCID elements.
         k_val = _resolve(elem.get("/K"))
-        mcid = k_val if isinstance(k_val, int) else None
+        mcids = self._collect_mcids(k_val)
+        mcid = mcids[0] if mcids else None
 
         children = self._collect_children(k_val)
 
-        # Only extract text for leaf nodes
+        # Only extract text for leaf nodes.  Prefer the precise per-element text
+        # recovered from the element's own marked-content sequence(s); fall back
+        # to best-effort page-level extraction when no MCID text is available
+        # (e.g. text drawn outside a known marked-content sequence).
         text_content: str | None = None
         if not children:
-            raw_text = self._extract_element_text(elem, page_index)
-            if raw_text:
-                text_content = raw_text
+            mcid_text = self._resolve_mcid_text(page_index, mcids)
+            if mcid_text:
+                text_content = mcid_text
+            else:
+                raw_text = self._extract_element_text(elem, page_index)
+                if raw_text:
+                    text_content = raw_text
+
+        # Bounding box: derive from the element's own marked-content regions.
+        # Following the canonical server-side builder, a node carries a bbox only
+        # when it is directly associated with one or more marked-content
+        # sequences (MCIDs); structure elements that merely contain child
+        # elements keep ``bbox=None`` (their geometry lives on the children).
+        bbox = self._resolve_bbox(page_index, mcids)
 
         return AstNode(
             id=node_id,
             type=node_type,
             page_index=page_index,
-            bbox=None,
+            bbox=bbox,
             text_content=text_content,
             attributes=self._build_attributes(struct_type),
             children=children,
             mcid=mcid,
         )
+
+    def _resolve_bbox(
+        self,
+        page_index: int,
+        mcids: list[int],
+    ) -> BoundingBox | None:
+        """Union the normalized boxes of *mcids* on *page_index*, or None."""
+        if not mcids:
+            return None
+        page_boxes = self._page_geometry(page_index).bboxes
+        found = [page_boxes[m] for m in mcids if m in page_boxes]
+        if not found:
+            return None
+        if len(found) == 1:
+            return found[0]
+        return union_boxes(found)
+
+    def _resolve_mcid_text(
+        self,
+        page_index: int,
+        mcids: list[int],
+    ) -> str | None:
+        """Concatenate the marked-content text of *mcids*, or None if absent."""
+        if not mcids:
+            return None
+        page_texts = self._page_geometry(page_index).texts
+        parts = [page_texts[m] for m in mcids if m in page_texts]
+        if not parts:
+            return None
+        joined = " ".join(p for p in parts if p)
+        return joined or None
 
 
 # ---------------------------------------------------------------------------
