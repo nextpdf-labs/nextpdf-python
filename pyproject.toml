@@ -54,6 +54,10 @@ dev = [
     "pyright>=1.1",
     "respx>=0.21",
     "cyclonedx-bom>=4.0",
+    # Independent cross-engine bbox oracle for the DSC-3 eval harness
+    # (tests/support/tagged_pdf.py). The harness falls back to its analytic
+    # Adobe-AFM oracle when PyMuPDF is unavailable, so this is optional.
+    "pymupdf>=1.24",
 ]
 
 [tool.hatch.build.targets.wheel]
