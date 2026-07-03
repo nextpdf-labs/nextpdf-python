@@ -1,7 +1,6 @@
 """Test: pyproject.toml SBOM tooling configuration and generated output.
 
-RAG anchor: cyclonedx_1_7_json_reference#x1.x65.x8.p24
-  — component version MUST comply with semantic versioning (not enforced, but checked).
+Component version SHOULD comply with semantic versioning (checked below).
 
 Verifies:
   1. [tool.cyclonedx] section is present in pyproject.toml

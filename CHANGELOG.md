@@ -2,6 +2,17 @@
 
 All notable changes to the NextPDF Python SDK are documented here.
 
+## [1.1.0] — 2026-05-07
+
+### Added
+- Per-element bounding boxes and precise marked-content text extraction in the local backend (DSC-3), with an independent evaluation gate and fail-soft fallback
+- Endpoint synchronization with NextPDF server v5.2, including refreshed type stubs
+- SBOM metadata in `pyproject.toml`
+- Public documentation set (overview, quickstart, CLI, MCP)
+
+### Changed
+- Migrated development dependencies to PEP 735 `[dependency-groups]` (from `[project.optional-dependencies].dev`)
+
 ## [1.0.0] — 2026-04-01
 
 ### Added
