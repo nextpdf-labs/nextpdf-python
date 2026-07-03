@@ -89,7 +89,7 @@ asyncio_mode = "auto"
 
 # ---------------------------------------------------------------------------
 # CycloneDX SBOM generation
-# RAG anchor: cyclonedx_1_7_json_reference#x1.x65.x8.p24
+# Per the CycloneDX 1.7 JSON schema:
 #   — version MUST comply with semantic versioning
 #   — specVersion MUST be "1.7" for CDX 1.7 schema validity
 #

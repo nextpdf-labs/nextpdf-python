@@ -9,10 +9,6 @@ Covers:
                 /api/v1/ai-certify
   - System:     GET /healthz, GET /readyz
 
-RAG anchors (D5 Cycle 5):
-  cyclonedx_1_7_json_reference#x1.x65.x8.p24  — version MUST semver
-  owasp_top10_2025#x3.p24                      — rate limit API access
-  php_manual#x10252.p34                        — json_encode cross-language
 
 OWASP A05 guidance: all tier fields default to None; caller must validate
 before assuming capability availability (no insecure default assumption).

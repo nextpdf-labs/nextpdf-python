@@ -41,3 +41,14 @@ Thumbs.db
 *.orig
 # audit transient scratch (closed-campaign queues; tracked reports unaffected)
 /docs/audits/INTERNAL/**/*-queue*.json
+# AI working files (pre-launch 2026-07-03; local-only, never tracked)
+.ai/
+.claude/
+CLAUDE.md
+AGENTS.md
+.aiignore
+GEMINI.md
+
+# Dev-process residue (pre-launch 2026-07-03; local-only)
+docs/release/
+docs/adr/
