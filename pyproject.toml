@@ -53,7 +53,7 @@ dev = [
     "ruff>=0.6",
     "pyright>=1.1",
     "respx>=0.21",
-    "cyclonedx-bom>=4.0",
+    "cyclonedx-bom>=7.0",
     # Independent cross-engine bbox oracle for the DSC-3 eval harness
     # (tests/support/tagged_pdf.py). The harness falls back to its analytic
     # Adobe-AFM oracle when PyMuPDF is unavailable, so this is optional.

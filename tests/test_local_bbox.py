@@ -229,9 +229,7 @@ class TestArtifactStaysNone:
         from tests.support.tagged_pdf import _assemble_pdf
 
         # /Artifact BMC ... EMC has no MCID -> no per-MCID box.
-        content = (
-            b"/Artifact BMC\nBT /F1 8 Tf 1 0 0 1 72 40 Tm (page 1) Tj ET\nEMC\n"
-        )
+        content = b"/Artifact BMC\nBT /F1 8 Tf 1 0 0 1 72 40 Tm (page 1) Tj ET\nEMC\n"
         objs = [
             b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -259,10 +257,7 @@ class TestNamedPropertyListMcid:
 
     def test_named_property_list_mcid_is_resolved(self) -> None:
         # BDC operand is the NAME /P1 -> /Resources/Properties/P1 carries /MCID 0.
-        content = (
-            b"/P /P1 BDC\n"
-            b"BT /F1 12 Tf 1 0 0 1 72 700 Tm (NamedProp) Tj ET\nEMC\n"
-        )
+        content = b"/P /P1 BDC\nBT /F1 12 Tf 1 0 0 1 72 700 Tm (NamedProp) Tj ET\nEMC\n"
         objs = [
             b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -270,8 +265,7 @@ class TestNamedPropertyListMcid:
             b"/Resources << /Font << /F1 5 0 R >> "
             b"/Properties << /P1 << /MCID 0 >> >> >> "
             b"/Contents 4 0 R /StructParents 0 >>",
-            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n"
-            + content + b"endstream",
+            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"endstream",
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             b"<< /Type /StructTreeRoot /K [] >>",
         ]
@@ -284,10 +278,7 @@ class TestNamedPropertyListMcid:
     def test_unknown_named_property_list_yields_no_mcid(self) -> None:
         # A BDC NAME that is absent from /Properties resolves to no MCID, so the
         # sequence carries no per-MCID box (fail soft, never a wrong MCID match).
-        content = (
-            b"/P /Missing BDC\n"
-            b"BT /F1 12 Tf 1 0 0 1 72 700 Tm (Orphan) Tj ET\nEMC\n"
-        )
+        content = b"/P /Missing BDC\nBT /F1 12 Tf 1 0 0 1 72 700 Tm (Orphan) Tj ET\nEMC\n"
         objs = [
             b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -295,8 +286,7 @@ class TestNamedPropertyListMcid:
             b"/Resources << /Font << /F1 5 0 R >> "
             b"/Properties << /P1 << /MCID 0 >> >> >> "
             b"/Contents 4 0 R /StructParents 0 >>",
-            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n"
-            + content + b"endstream",
+            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"endstream",
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             b"<< /Type /StructTreeRoot /K [] >>",
         ]
@@ -364,10 +354,7 @@ class TestClampedExtent:
     def test_offpage_extent_width_is_clamped(self) -> None:
         # Text begins off the left edge of a 100x100 page; the box must clamp to
         # the on-page rectangle and never derive width from the raw extent.
-        content = (
-            b"/P <</MCID 0>> BDC\n"
-            b"BT /F1 40 Tf 1 0 0 1 -40 50 Tm (ABCDEFGH) Tj ET\nEMC\n"
-        )
+        content = b"/P <</MCID 0>> BDC\nBT /F1 40 Tf 1 0 0 1 -40 50 Tm (ABCDEFGH) Tj ET\nEMC\n"
         box = compute_page_geometry(_page0(_single_mcid_pdf(content))).bboxes[0]
         assert box.x == 0.0  # left edge clamped to the page
         assert 0.0 < box.width <= 1.0
@@ -416,28 +403,29 @@ class TestPerStreamMcidIsolation:
 
     async def test_form_xobject_mcid_fails_soft(self) -> None:
         page_content = (
-            b"/P <</MCID 0>> BDC\n"
-            b"BT /F1 12 Tf 1 0 0 1 72 700 Tm (PageText) Tj ET\nEMC\n/X1 Do\n"
+            b"/P <</MCID 0>> BDC\nBT /F1 12 Tf 1 0 0 1 72 700 Tm (PageText) Tj ET\nEMC\n/X1 Do\n"
         )
-        form_content = (
-            b"/P <</MCID 0>> BDC\n"
-            b"BT /F1 12 Tf 1 0 0 1 10 10 Tm (FormText) Tj ET\nEMC\n"
-        )
+        form_content = b"/P <</MCID 0>> BDC\nBT /F1 12 Tf 1 0 0 1 10 10 Tm (FormText) Tj ET\nEMC\n"
         objs = [
             b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             b"/Resources << /Font << /F1 5 0 R >> /XObject << /X1 8 0 R >> >> "
             b"/Contents 4 0 R /StructParents 0 >>",
-            b"<< /Length " + str(len(page_content)).encode() + b" >>\nstream\n"
-            + page_content + b"endstream",
+            b"<< /Length "
+            + str(len(page_content)).encode()
+            + b" >>\nstream\n"
+            + page_content
+            + b"endstream",
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             b"<< /Type /StructTreeRoot /K [7 0 R 9 0 R] >>",
             b"<< /Type /StructElem /S /P /P 6 0 R /Pg 3 0 R /K 0 >>",
             b"<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 100 50] "
             b"/Resources << /Font << /F1 5 0 R >> >> /Length "
-            + str(len(form_content)).encode() + b" >>\nstream\n"
-            + form_content + b"endstream",
+            + str(len(form_content)).encode()
+            + b" >>\nstream\n"
+            + form_content
+            + b"endstream",
             # MCR with /Stm -> the sequence is in the FORM stream, not the page.
             b"<< /Type /StructElem /S /P /P 6 0 R /K "
             b"<< /Type /MCR /Pg 3 0 R /Stm 8 0 R /MCID 0 >> >>",
@@ -515,20 +503,12 @@ class TestTrailingSpacing:
 
     def test_trailing_word_spacing_excluded(self) -> None:
         with_trailing = (
-            b"/P <</MCID 0>> BDC\n"
-            b"BT /F1 12 Tf 40 Tw 1 0 0 1 72 500 Tm (word   ) Tj ET\nEMC\n"
+            b"/P <</MCID 0>> BDC\nBT /F1 12 Tf 40 Tw 1 0 0 1 72 500 Tm (word   ) Tj ET\nEMC\n"
         )
-        without = (
-            b"/P <</MCID 0>> BDC\n"
-            b"BT /F1 12 Tf 40 Tw 1 0 0 1 72 500 Tm (word) Tj ET\nEMC\n"
-        )
+        without = b"/P <</MCID 0>> BDC\nBT /F1 12 Tf 40 Tw 1 0 0 1 72 500 Tm (word) Tj ET\nEMC\n"
         mb = b"[0 0 612 792]"
-        b1 = compute_page_geometry(
-            _page0(_single_mcid_pdf(with_trailing, mediabox=mb))
-        ).bboxes[0]
-        b2 = compute_page_geometry(
-            _page0(_single_mcid_pdf(without, mediabox=mb))
-        ).bboxes[0]
+        b1 = compute_page_geometry(_page0(_single_mcid_pdf(with_trailing, mediabox=mb))).bboxes[0]
+        b2 = compute_page_geometry(_page0(_single_mcid_pdf(without, mediabox=mb))).bboxes[0]
         # Large trailing Tw must not balloon the box: identical ink right edge.
         assert math.isclose(b1.width, b2.width, abs_tol=1e-9)
 
@@ -544,8 +524,7 @@ class TestFailSoftBoundaries:
     def test_invisible_render_mode_has_no_box(self) -> None:
         # On-page position (612x792) -> the ONLY reason for no box is Tr 3.
         content = (
-            b"/P <</MCID 0>> BDC\n"
-            b"BT /F1 12 Tf 3 Tr 1 0 0 1 72 500 Tm (Invisible) Tj ET\nEMC\n"
+            b"/P <</MCID 0>> BDC\nBT /F1 12 Tf 3 Tr 1 0 0 1 72 500 Tm (Invisible) Tj ET\nEMC\n"
         )
         geometry = compute_page_geometry(
             _page0(_single_mcid_pdf(content, mediabox=b"[0 0 612 792]"))
@@ -554,10 +533,7 @@ class TestFailSoftBoundaries:
         assert geometry.texts.get(0) == "Invisible"  # text still recovered
 
     def test_clip_render_mode_has_no_box(self) -> None:
-        content = (
-            b"/P <</MCID 0>> BDC\n"
-            b"BT /F1 12 Tf 7 Tr 1 0 0 1 72 500 Tm (ClipOnly) Tj ET\nEMC\n"
-        )
+        content = b"/P <</MCID 0>> BDC\nBT /F1 12 Tf 7 Tr 1 0 0 1 72 500 Tm (ClipOnly) Tj ET\nEMC\n"
         geometry = compute_page_geometry(
             _page0(_single_mcid_pdf(content, mediabox=b"[0 0 612 792]"))
         )
@@ -599,16 +575,14 @@ class TestFailSoftBoundaries:
 
     def test_inline_image_fails_soft(self) -> None:
         content = (
-            b"/Figure <</MCID 0>> BDC\n"
-            b"BI /W 2 /H 2 /CS /G /BPC 8 ID \x00\x01\x02\x03 EI\nEMC\n"
+            b"/Figure <</MCID 0>> BDC\nBI /W 2 /H 2 /CS /G /BPC 8 ID \x00\x01\x02\x03 EI\nEMC\n"
         )
         objs = [
             b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             b"/Resources << >> /Contents 4 0 R /StructParents 0 >>",
-            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n"
-            + content + b"endstream",
+            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"endstream",
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             b"<< /Type /StructTreeRoot /K [] >>",
         ]
@@ -636,8 +610,7 @@ class TestFailSoftBoundaries:
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /StructParents 0 >>",
-            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n"
-            + content + b"endstream",
+            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"endstream",
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             b"<< /Type /StructTreeRoot /K [] >>",
         ]
@@ -665,8 +638,11 @@ class TestFailSoftBoundaries:
             b"<< /A 10 0 R >>",
             b"<< /Type /Encoding /Differences [65 /A] >>",
             b"<< /Type /StructElem /S /P /P 6 0 R /Pg 3 0 R /K 0 >>",
-            b"<< /Length " + str(len(charproc)).encode() + b" >>\nstream\n"
-            + charproc + b"endstream",
+            b"<< /Length "
+            + str(len(charproc)).encode()
+            + b" >>\nstream\n"
+            + charproc
+            + b"endstream",
         ]
         geometry = compute_page_geometry(_page0(_assemble_pdf(objs, root_ref=1)))
         assert 0 not in geometry.bboxes  # Type3 extent not derivable -> None

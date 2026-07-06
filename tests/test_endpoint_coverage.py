@@ -31,7 +31,6 @@ import pytest
 
 from nextpdf.backends.remote import RemoteBackend
 
-
 # The full set of RemoteBackend method names we require for v5.2 coverage.
 REQUIRED_METHODS: list[str] = [
     # --- AST legacy (v1 endpoints) ---
