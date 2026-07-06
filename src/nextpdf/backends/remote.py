@@ -90,6 +90,12 @@ from nextpdf.models.connect import (
 )
 
 
+def _decode_pdf_data(raw: dict[str, Any]) -> bytes:
+    """Decode the ``pdf_data`` field, which arrives base64-encoded over JSON."""
+    value = raw["pdf_data"]
+    return base64.b64decode(value) if isinstance(value, str) else value
+
+
 class RemoteBackend:
     """PdfBackend implementation backed by the NextPDF Connect HTTP API.
 
@@ -353,7 +359,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return RenderResponse(
             pdf_data=pdf_bytes,
             page_count=raw["page_count"],
@@ -385,7 +391,7 @@ class RemoteBackend:
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
         return JobStatusResponse(
-            job=JobRecord.model_validate(raw["job"] if "job" in raw else raw),
+            job=JobRecord.model_validate(raw.get("job", raw)),
             rate_limit_remaining=self._int_header(response, "X-RateLimit-Remaining"),
         )
 
@@ -405,7 +411,7 @@ class RemoteBackend:
                 conformance=response.headers.get("X-Conformance"),
             )
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return JobResultResponse(
             pdf_data=pdf_bytes,
             page_count=raw.get("page_count", 0),
@@ -454,7 +460,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return MergeResponse(
             pdf_data=pdf_bytes,
             page_count=raw.get("page_count", 0),
@@ -476,10 +482,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        chunks = [
-            base64.b64decode(c) if isinstance(c, str) else c
-            for c in raw.get("chunks", [])
-        ]
+        chunks = [base64.b64decode(c) if isinstance(c, str) else c for c in raw.get("chunks", [])]
         return SplitResponse(
             chunks=chunks,
             chunk_page_counts=raw.get("chunk_page_counts", []),
@@ -615,7 +618,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return SessionRenderResponse(
             pdf_data=pdf_bytes,
             page_count=raw.get("page_count", 0),
@@ -647,7 +650,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return SignResponse(
             pdf_data=pdf_bytes,
             signature_id=raw["signature_id"],
@@ -668,7 +671,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return FillFormResponse(
             pdf_data=pdf_bytes,
             fields_filled=raw.get("fields_filled", 0),
@@ -691,7 +694,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return RedactResponse(
             pdf_data=pdf_bytes,
             redaction_count=raw.get("redaction_count", 0),
@@ -764,7 +767,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         orig_size = raw.get("original_size_bytes", len(request.pdf_data))
         return OptimizeResponse(
             pdf_data=pdf_bytes,
@@ -838,7 +841,7 @@ class RemoteBackend:
         )
         raise_for_error_response(response)
         raw: dict[str, Any] = response.json()
-        pdf_bytes = base64.b64decode(raw["pdf_data"]) if isinstance(raw.get("pdf_data"), str) else raw["pdf_data"]
+        pdf_bytes = _decode_pdf_data(raw)
         return AiCertifyResponse(
             certificate_id=raw["certificate_id"],
             certified_at=raw["certified_at"],

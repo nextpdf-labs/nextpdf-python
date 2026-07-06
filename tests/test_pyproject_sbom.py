@@ -13,19 +13,13 @@ Verifies:
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-
-try:
-    import tomllib  # Python 3.11+
-except ImportError:
-    import tomllib  # type: ignore[no-reattr]  # fallback: pip install tomli
-
 
 _REPO_ROOT = Path(__file__).parent.parent
 _PYPROJECT = _REPO_ROOT / "pyproject.toml"
@@ -70,9 +64,7 @@ def test_pyproject_cyclonedx_output_pattern_has_version() -> None:
     config = _load_pyproject()
     cdx = config.get("tool", {}).get("cyclonedx", {})
     pattern = cdx.get("output_file_pattern", "")
-    assert "{version}" in pattern, (
-        f"output_file_pattern must contain {{version}}, got: {pattern!r}"
-    )
+    assert "{version}" in pattern, f"output_file_pattern must contain {{version}}, got: {pattern!r}"
     assert pattern.endswith(".cdx.json"), (
         f"output_file_pattern must end in .cdx.json (C1 alignment), got: {pattern!r}"
     )
@@ -106,14 +98,17 @@ def test_sbom_generation_produces_valid_cdx17() -> None:
             "environment",
             "--output-format",
             "JSON",
-            "--schema-version",
+            "--spec-version",
             "1.7",
-            "--outfile",
+            "-o",
             str(output_path),
         ],
         capture_output=True,
         text=True,
         cwd=str(_REPO_ROOT),
+        # Force UTF-8 in the child: package metadata is UTF-8, and on Windows
+        # the default locale codec (e.g. cp950) makes cyclonedx-py crash.
+        env={**os.environ, "PYTHONUTF8": "1"},
         timeout=120,
     )
     if result.returncode != 0:

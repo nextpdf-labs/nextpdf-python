@@ -21,7 +21,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 # ---------------------------------------------------------------------------
 # Shared enumerations
 # ---------------------------------------------------------------------------
@@ -88,7 +87,7 @@ class CapabilitiesResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     server_version: str | None = None
-    capabilities: list[CapabilityEntry] = Field(default_factory=list)
+    capabilities: list[CapabilityEntry] = Field(default_factory=list[CapabilityEntry])
 
 
 # ---------------------------------------------------------------------------
@@ -347,7 +346,7 @@ class SplitRequest(BaseModel):
     """Request body for POST /api/v1/split."""
 
     pdf_data: bytes
-    split_at_pages: list[int] = Field(default_factory=list)
+    split_at_pages: list[int] = Field(default_factory=list[int])
     """0-based page indices at which to split. Empty = split every page."""
     max_pages_per_chunk: int | None = None
 
@@ -473,7 +472,7 @@ class CheckAccessibilityResponse(BaseModel):
 
     conformance_target: str
     passed: bool
-    issues: list[AccessibilityIssue] = Field(default_factory=list)
+    issues: list[AccessibilityIssue] = Field(default_factory=list[AccessibilityIssue])
     issue_count: int
 
 
@@ -530,7 +529,7 @@ class ComplianceCheckResponse(BaseModel):
 
     passed: bool
     standards_checked: list[str]
-    violations: list[ComplianceViolation] = Field(default_factory=list)
+    violations: list[ComplianceViolation] = Field(default_factory=list[ComplianceViolation])
     violation_count: int
     pages_processed: int
 
@@ -560,7 +559,7 @@ class ForensicAnalyzeResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     risk_score: float = Field(ge=0.0, le=1.0)
-    findings: list[ForensicFinding] = Field(default_factory=list)
+    findings: list[ForensicFinding] = Field(default_factory=list[ForensicFinding])
     finding_count: int
     analyzed_at: str
 

@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-
 # Resolve package root — works from worktree or installed
 _PKG_ROOT = Path(__file__).parent.parent / "src" / "nextpdf"
 
@@ -55,7 +54,7 @@ def test_connect_pyi_declares_all_public_classes() -> None:
 
 def test_connect_models_importable() -> None:
     """All names exported from models.connect must be importable without errors."""
-    import nextpdf.models.connect as m  # noqa: F401
+    import nextpdf.models.connect as m
 
     # spot-check a few key types
     assert hasattr(m, "JobStatus")
